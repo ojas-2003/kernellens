@@ -1,6 +1,6 @@
 # KernelLens — Production Readiness Documentation
 
-KernelLens is an eBPF-based syscall observability tool that monitors system call activity in real-time with near-zero overhead. It evolved from a simple 79-line tracer (`syscallsnoop`) into a production-grade tool through a series of deliberate engineering improvements.
+KernelLens is an eBPF-based syscall observability tool that monitors system call activity in real-time with near-zero overhead. It evolved from a minimal tracer into a production-grade tool through a series of deliberate engineering improvements.
 
 ## Project Architecture
 

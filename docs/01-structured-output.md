@@ -2,7 +2,7 @@
 
 ## Problem
 
-The original `syscallsnoop` tool printed raw log lines to stdout via `log.Printf`:
+The original KernelLens tracer printed raw log lines to stdout via `log.Printf`:
 
 ```
 2026/08/05 01:18:38 pid=15383  syscall=20  comm=kernellens
