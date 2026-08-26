@@ -1,0 +1,75 @@
+# GoReleaser config — builds cross-compiled binaries and publishes GitHub Releases.
+# Trigger: push a tag like v1.0.0, the GitHub Action runs goreleaser.
+
+project_name: kernellens
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: kernellens
+    main: .
+    binary: kernellens
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+archives:
+  - id: default
+    format: tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - config.example.json
+      - deploy/kernellens.service
+      - deploy/grafana-dashboard.json
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+
+release:
+  github:
+    owner: ojas-2003
+    name: kernellens
+  name_template: "KernelLens v{{.Version}}"
+  header: |
+    ## KernelLens v{{.Version}}
+
+    eBPF-based syscall observability for production Linux systems.
+
+    ### Quick Install
+    ```bash
+    curl -sSL https://raw.githubusercontent.com/ojas-2003/kernellens/main/scripts/install.sh | sudo bash
+    ```
+  prerelease: auto
+
+brews:
+  - repository:
+      owner: ojas-2003
+      name: homebrew-kernellens
+      token: "{{ .Env.GITHUB_TOKEN }}"
+    name: kernellens
+    homepage: "https://github.com/ojas-2003/kernellens"
+    description: "eBPF-based syscall observability tool for production Linux systems"
+    license: "MIT"
+    install: |
+      bin.install "kernellens"
+    test: |
+      system "#{bin}/kernellens", "--version"

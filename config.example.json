@@ -1,0 +1,8 @@
+{
+  "format": "text",
+  "metrics": ":9090",
+  "sample_rate": 10,
+  "stats_interval": "10s",
+  "baseline": "30s",
+  "alerts_only": false
+}

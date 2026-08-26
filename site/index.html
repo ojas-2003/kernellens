@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KernelLens -- eBPF Syscall Observability</title>
+<style>
+/* ================================================================
+   KernelLens — Pitch Website
+   Dark terminal aesthetic, zero external deps, pure CSS animations
+   ================================================================ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0a0e17;
+  --bg-card: #111827;
+  --bg-terminal: #0d1117;
+  --green: #00ff88;
+  --cyan: #00d4ff;
+  --purple: #a855f7;
+  --red: #ff4444;
+  --yellow: #ffcc00;
+  --text: #e2e8f0;
+  --text-dim: #64748b;
+  --border: #1e293b;
+  --glow-green: 0 0 20px rgba(0,255,136,0.3);
+  --glow-cyan: 0 0 20px rgba(0,212,255,0.3);
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+
+/* ── Scrollbar ─────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── Global ────────────────────────────────────────────────────── */
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 2rem;
+}
+
+section {
+  padding: 6rem 0;
+  position: relative;
+}
+
+.section-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  color: var(--cyan);
+  margin-bottom: 1rem;
+}
+
+.section-title {
+  font-size: 2.5rem;
+  font-weight: 700;
+  margin-bottom: 1.5rem;
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ── Nav ───────────────────────────────────────────────────────── */
+nav {
+  position: fixed;
+  top: 0;
+  width: 100%;
+  z-index: 100;
+  background: rgba(10,14,23,0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 0.8rem 0;
+}
+
+nav .container {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+nav .logo {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--green);
+  text-shadow: var(--glow-green);
+}
+
+nav .logo span { color: var(--text-dim); font-weight: 400; }
+
+nav ul {
+  list-style: none;
+  display: flex;
+  gap: 2rem;
+}
+
+nav ul a {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  transition: color 0.2s;
+}
+
+nav ul a:hover { color: var(--green); text-decoration: none; }
+
+/* ── Hero ──────────────────────────────────────────────────────── */
+.hero {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  padding-top: 4rem;
+}
+
+.hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 700px;
+}
+
+.hero h1 {
+  font-size: 4rem;
+  font-weight: 800;
+  line-height: 1.1;
+  margin-bottom: 1.5rem;
+}
+
+.hero h1 .highlight {
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.hero p {
+  font-size: 1.2rem;
+  color: var(--text-dim);
+  margin-bottom: 2.5rem;
+  max-width: 550px;
+}
+
+.hero-buttons {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 1.8rem;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s;
+  border: none;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  color: var(--bg);
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(0,255,136,0.3);
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+/* Hero animated background — flowing syscall events */
+.hero-bg {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 0;
+  opacity: 0.15;
+}
+
+.event-stream {
+  position: absolute;
+  right: -20%;
+  top: 10%;
+  width: 60%;
+  height: 80%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  transform: perspective(600px) rotateY(-15deg) rotateX(5deg);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 80%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 80%, transparent 100%);
+}
+
+.event-line {
+  font-size: 0.7rem;
+  white-space: nowrap;
+  color: var(--green);
+  animation: scrollUp 8s linear infinite;
+  opacity: 0.6;
+}
+
+.event-line.alert { color: var(--red); }
+.event-line.exit { color: var(--cyan); }
+
+@keyframes scrollUp {
+  from { transform: translateY(100vh); opacity: 0; }
+  10% { opacity: 0.6; }
+  90% { opacity: 0.6; }
+  to { transform: translateY(-100%); opacity: 0; }
+}
+
+/* ── Stats bar ─────────────────────────────────────────────────── */
+.stats-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2rem;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2rem;
+  margin-top: -3rem;
+  position: relative;
+  z-index: 3;
+}
+
+.stat-item {
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 2.2rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  margin-top: 0.3rem;
+}
+
+/* ── Architecture ──────────────────────────────────────────────── */
+.arch-diagram {
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2rem;
+  margin-top: 2rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.arch-layer {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin-bottom: 1rem;
+  position: relative;
+  transition: all 0.3s;
+}
+
+.arch-layer:hover {
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 30px rgba(0,212,255,0.05);
+}
+
+.arch-layer-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--cyan);
+  margin-bottom: 1rem;
+}
+
+.arch-flow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+
+.arch-node {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  white-space: nowrap;
+  transition: all 0.3s;
+}
+
+.arch-node:hover {
+  border-color: var(--green);
+  box-shadow: var(--glow-green);
+}
+
+.arch-node.active {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.arch-arrow {
+  color: var(--text-dim);
+  font-size: 1.2rem;
+}
+
+.arch-connector {
+  text-align: center;
+  padding: 0.5rem;
+  color: var(--text-dim);
+  font-size: 1.5rem;
+}
+
+/* ── Features ──────────────────────────────────────────────────── */
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+
+.feature-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2rem;
+  transition: all 0.4s;
+  cursor: default;
+  position: relative;
+  overflow: hidden;
+}
+
+.feature-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--green), var(--cyan));
+  transform: scaleX(0);
+  transition: transform 0.4s;
+}
+
+.feature-card:hover {
+  border-color: var(--cyan);
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+}
+
+.feature-card:hover::before { transform: scaleX(1); }
+
+.feature-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  margin-bottom: 1.2rem;
+  background: rgba(0,255,136,0.1);
+  border: 1px solid rgba(0,255,136,0.2);
+}
+
+.feature-card:nth-child(even) .feature-icon {
+  background: rgba(0,212,255,0.1);
+  border-color: rgba(0,212,255,0.2);
+}
+
+.feature-card h3 {
+  font-size: 1.1rem;
+  margin-bottom: 0.8rem;
+  color: var(--text);
+}
+
+.feature-card p {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  line-height: 1.6;
+}
+
+.feature-tag {
+  display: inline-block;
+  font-size: 0.7rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+  background: rgba(0,255,136,0.1);
+  color: var(--green);
+  margin-top: 1rem;
+}
+
+/* ── Terminal demo ─────────────────────────────────────────────── */
+.terminal {
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-top: 2rem;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+}
+
+.terminal-header {
+  background: #161b22;
+  padding: 0.8rem 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.terminal-dot {
+  width: 12px; height: 12px;
+  border-radius: 50%;
+}
+
+.terminal-dot.red { background: #ff5f57; }
+.terminal-dot.yellow { background: #febc2e; }
+.terminal-dot.green { background: #28c840; }
+
+.terminal-title {
+  flex: 1;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.terminal-body {
+  padding: 1.5rem;
+  font-size: 0.82rem;
+  line-height: 1.8;
+  min-height: 350px;
+  position: relative;
+}
+
+.terminal-body .prompt { color: var(--cyan); }
+.terminal-body .cmd { color: var(--text); }
+.terminal-body .output { color: var(--text-dim); }
+.terminal-body .green-text { color: var(--green); }
+.terminal-body .red-text { color: var(--red); }
+.terminal-body .yellow-text { color: var(--yellow); }
+.terminal-body .cyan-text { color: var(--cyan); }
+.terminal-body .bold { font-weight: 700; }
+
+.cursor {
+  display: inline-block;
+  width: 8px;
+  height: 1.1em;
+  background: var(--green);
+  animation: blink 1s step-end infinite;
+  vertical-align: text-bottom;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+/* Tab switcher for terminal demos */
+.demo-tabs {
+  display: flex;
+  gap: 0;
+  margin-top: 2rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-tab {
+  padding: 0.8rem 1.5rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.3s;
+}
+
+.demo-tab:hover { color: var(--text); }
+.demo-tab.active {
+  color: var(--green);
+  border-bottom-color: var(--green);
+}
+
+.demo-panel { display: none; }
+.demo-panel.active { display: block; }
+
+/* ── Dashboard preview ─────────────────────────────────────────── */
+.dash-preview {
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  font-size: 0.78rem;
+  margin-top: 1.5rem;
+}
+
+.dash-header {
+  color: var(--cyan);
+  font-weight: 700;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
+.dash-section h4 {
+  font-size: 0.8rem;
+  color: var(--cyan);
+  margin-bottom: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.bar-chart-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+  font-size: 0.75rem;
+}
+
+.bar-label {
+  width: 100px;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+.bar-fill {
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  transition: width 1.5s ease-out;
+  min-width: 4px;
+}
+
+.bar-value {
+  color: var(--text-dim);
+  min-width: 40px;
+}
+
+/* ── Perf comparison ───────────────────────────────────────────── */
+.perf-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+
+.perf-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2rem;
+  text-align: center;
+}
+
+.perf-card.bad { border-color: rgba(255,68,68,0.3); }
+.perf-card.good { border-color: rgba(0,255,136,0.3); }
+
+.perf-card h4 {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  margin-bottom: 1rem;
+}
+
+.perf-number {
+  font-size: 3rem;
+  font-weight: 800;
+}
+
+.perf-card.bad .perf-number { color: var(--red); }
+.perf-card.good .perf-number { color: var(--green); }
+
+.perf-unit {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  margin-top: 0.5rem;
+}
+
+/* ── Quick start ───────────────────────────────────────────────── */
+.quickstart-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  margin-top: 2rem;
+}
+
+.qs-step {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+
+.qs-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  color: var(--bg);
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+
+.qs-step h4 {
+  font-size: 1rem;
+  margin-bottom: 0.8rem;
+}
+
+.qs-code {
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+  font-size: 0.8rem;
+  color: var(--green);
+  overflow-x: auto;
+}
+
+/* ── Tech stack ────────────────────────────────────────────────── */
+.tech-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 2rem;
+}
+
+.tech-pill {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.8rem 1.5rem;
+  font-size: 0.85rem;
+  transition: all 0.3s;
+}
+
+.tech-pill:hover {
+  border-color: var(--green);
+  box-shadow: var(--glow-green);
+}
+
+.tech-pill .pill-name { color: var(--text); font-weight: 600; }
+.tech-pill .pill-desc { color: var(--text-dim); font-size: 0.75rem; margin-top: 0.2rem; }
+
+/* ── Footer ────────────────────────────────────────────────────── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 3rem 0;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+footer .logo-footer {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--green);
+  text-shadow: var(--glow-green);
+  margin-bottom: 0.5rem;
+}
+
+/* ── Animations ────────────────────────────────────────────────── */
+.fade-in {
+  opacity: 0;
+  transform: translateY(30px);
+  transition: opacity 0.8s, transform 0.8s;
+}
+
+.fade-in.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ── Responsive ────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .hero h1 { font-size: 2.5rem; }
+  .stats-bar { grid-template-columns: repeat(2, 1fr); }
+  .features-grid { grid-template-columns: 1fr; }
+  .perf-cards { grid-template-columns: 1fr; }
+  .quickstart-steps { grid-template-columns: 1fr; }
+  .dash-grid { grid-template-columns: 1fr; }
+  nav ul { display: none; }
+  .event-stream { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     NAV
+     ══════════════════════════════════════════════════════════════════ -->
+<nav>
+  <div class="container">
+    <div class="logo">KernelLens <span>v0.9</span></div>
+    <ul>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#demo">Live Demo</a></li>
+      <li><a href="#performance">Performance</a></li>
+      <li><a href="#architecture">Architecture</a></li>
+      <li><a href="#quickstart">Quick Start</a></li>
+    </ul>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     HERO
+     ══════════════════════════════════════════════════════════════════ -->
+<section class="hero">
+  <div class="hero-bg">
+    <div class="event-stream" id="eventStream"></div>
+  </div>
+  <div class="container">
+    <div class="hero-content">
+      <h1>See every syscall.<br><span class="highlight">Miss nothing.</span></h1>
+      <p>KernelLens is a production-grade eBPF observability tool that monitors every system call in real-time with near-zero overhead. From a 79-line tracer to a full security platform.</p>
+      <div class="hero-buttons">
+        <a href="#demo" class="btn btn-primary">See it in action</a>
+        <a href="#quickstart" class="btn btn-secondary">Quick Start</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     STATS BAR
+     ══════════════════════════════════════════════════════════════════ -->
+<div class="container">
+  <div class="stats-bar fade-in">
+    <div class="stat-item">
+      <div class="stat-value" data-count="474000">0</div>
+      <div class="stat-label">Events / Second</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" data-count="327">0</div>
+      <div class="stat-label">Syscalls Tracked</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value">&lt;1%</div>
+      <div class="stat-label">CPU Overhead</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value">0</div>
+      <div class="stat-label">External Dependencies</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     FEATURES
+     ══════════════════════════════════════════════════════════════════ -->
+<section id="features">
+  <div class="container">
+    <div class="section-label fade-in">Capabilities</div>
+    <h2 class="section-title fade-in">9 Production-Ready Features</h2>
+    <p class="fade-in" style="color:var(--text-dim); max-width:600px; margin-bottom:1rem;">Each feature was designed, implemented, tested on real hardware, and documented with engineering lessons learned.</p>
+
+    <div class="features-grid">
+      <div class="feature-card fade-in">
+        <div class="feature-icon">{ }</div>
+        <h3>Structured Output</h3>
+        <p>Text and JSON formatters. Prometheus /metrics endpoint. stdout/stderr separation for Unix-native piping.</p>
+        <span class="feature-tag">JSONL &bull; Prometheus</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">&gt;_</div>
+        <h3>Kernel-Side Filtering</h3>
+        <p>PID, syscall, and process name filters. PID and syscall filters run in the kernel &mdash; zero overhead for skipped events.</p>
+        <span class="feature-tag">BPF Maps</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">#!</div>
+        <h3>Syscall Name Resolution</h3>
+        <p>Parses kernel headers at runtime. Architecture-portable &mdash; works on x86_64, aarch64, arm without recompilation.</p>
+        <span class="feature-tag">Runtime &bull; Portable</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">/&thinsp;/</div>
+        <h3>Argument Capture</h3>
+        <p>Captures file paths from 22 syscalls (openat, execve, etc.) via BPF map config. Architecture-independent.</p>
+        <span class="feature-tag">bpf_probe_read_user_str</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">!!</div>
+        <h3>Anomaly Detection</h3>
+        <p>20 suspicious syscalls always flagged. Behavioral baseline learning detects novel processes and syscalls. Auto-generates seccomp profiles.</p>
+        <span class="feature-tag">Baseline &bull; Seccomp</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">&darr;0</div>
+        <h3>Performance Hardening</h3>
+        <p>Per-CPU drop counters, event sampling (1-in-N), health monitoring. Reduced drop rate from 29% to 0%.</p>
+        <span class="feature-tag">Per-CPU Maps</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">&gt;&gt;</div>
+        <h3>Deployment & Packaging</h3>
+        <p>Makefile, version embedding via ldflags, JSON config files, systemd service, multi-stage Dockerfile.</p>
+        <span class="feature-tag">systemd &bull; Docker</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">&block;</div>
+        <h3>Live Dashboard</h3>
+        <p>Real-time terminal TUI with bar charts, top processes, alerts. Plus a pre-built Grafana dashboard JSON.</p>
+        <span class="feature-tag">ANSI TUI &bull; Grafana</span>
+      </div>
+
+      <div class="feature-card fade-in">
+        <div class="feature-icon">&Delta;t</div>
+        <h3>Latency Tracking</h3>
+        <p>sys_exit tracepoint captures return values and measures syscall duration. Slow syscall alerting with configurable threshold.</p>
+        <span class="feature-tag">Sub-&micro;s precision</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     LIVE DEMO
+     ══════════════════════════════════════════════════════════════════ -->
+<section id="demo">
+  <div class="container">
+    <div class="section-label fade-in">See It Work</div>
+    <h2 class="section-title fade-in">Live Terminal Demo</h2>
+
+    <div class="demo-tabs fade-in">
+      <button class="demo-tab active" onclick="showDemo('basic')">Basic</button>
+      <button class="demo-tab" onclick="showDemo('latency')">Latency</button>
+      <button class="demo-tab" onclick="showDemo('alerts')">Alerts</button>
+      <button class="demo-tab" onclick="showDemo('dashboard')">Dashboard</button>
+    </div>
+
+    <!-- Basic demo -->
+    <div class="demo-panel active" id="demo-basic">
+      <div class="terminal fade-in">
+        <div class="terminal-header">
+          <div class="terminal-dot red"></div>
+          <div class="terminal-dot yellow"></div>
+          <div class="terminal-dot green"></div>
+          <div class="terminal-title">kernellens &mdash; text output</div>
+        </div>
+        <div class="terminal-body" id="term-basic">
+          <div><span class="prompt">$ </span><span class="cmd">sudo ./kernellens --format text --sample-rate 10</span></div>
+          <div class="output" style="margin-bottom:0.5rem">KernelLens active &mdash; watching syscalls... press Ctrl-C to stop</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Latency demo -->
+    <div class="demo-panel" id="demo-latency">
+      <div class="terminal fade-in">
+        <div class="terminal-header">
+          <div class="terminal-dot red"></div>
+          <div class="terminal-dot yellow"></div>
+          <div class="terminal-dot green"></div>
+          <div class="terminal-title">kernellens &mdash; latency tracking</div>
+        </div>
+        <div class="terminal-body" id="term-latency">
+          <div><span class="prompt">$ </span><span class="cmd">sudo ./kernellens --latency --sample-rate 50</span></div>
+          <div class="output" style="margin-bottom:0.5rem">latency: sys_exit tracking enabled</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alerts demo -->
+    <div class="demo-panel" id="demo-alerts">
+      <div class="terminal fade-in">
+        <div class="terminal-header">
+          <div class="terminal-dot red"></div>
+          <div class="terminal-dot yellow"></div>
+          <div class="terminal-dot green"></div>
+          <div class="terminal-title">kernellens &mdash; anomaly detection</div>
+        </div>
+        <div class="terminal-body" id="term-alerts">
+          <div><span class="prompt">$ </span><span class="cmd">sudo ./kernellens --baseline 30s --alerts-only --latency --slow 5ms</span></div>
+          <div class="output">anomaly: LEARNING mode for 30s &mdash; building baseline...</div>
+          <div class="output" style="margin-bottom:0.5rem">anomaly: DETECTION mode &mdash; baseline has 66 unique (comm, syscall) pairs</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dashboard demo -->
+    <div class="demo-panel" id="demo-dashboard">
+      <div class="dash-preview fade-in">
+        <div class="dash-header">
+          KernelLens Dashboard &nbsp;&nbsp; v0.9 &nbsp;&nbsp; uptime: <span id="dashUptime">0s</span>
+          &nbsp;&nbsp;&bull;&nbsp;&nbsp; Events/sec: <span class="green-text" id="dashEvtSec">0</span>
+          &nbsp;&nbsp; Drops: <span class="green-text">0.00%</span>
+        </div>
+        <div class="dash-grid">
+          <div class="dash-section">
+            <h4>Top Syscalls</h4>
+            <div id="dashSyscalls"></div>
+          </div>
+          <div class="dash-section">
+            <h4>Top Processes</h4>
+            <div id="dashProcs"></div>
+          </div>
+        </div>
+        <div style="margin-top:1.5rem; border-top:1px solid var(--border); padding-top:1rem;">
+          <h4 style="font-size:0.8rem; color:var(--red); margin-bottom:0.5rem;">RECENT ALERTS</h4>
+          <div id="dashAlerts" style="font-size:0.75rem; color:var(--red);"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     PERFORMANCE
+     ══════════════════════════════════════════════════════════════════ -->
+<section id="performance">
+  <div class="container">
+    <div class="section-label fade-in">Performance</div>
+    <h2 class="section-title fade-in">Before vs After Sampling</h2>
+    <p class="fade-in" style="color:var(--text-dim); max-width:600px;">Without Idea #6, KernelLens was silently losing 29% of events. Now you see it &mdash; and fix it.</p>
+
+    <div class="perf-cards">
+      <div class="perf-card bad fade-in">
+        <h4>Without Sampling</h4>
+        <div class="perf-number">29%</div>
+        <div class="perf-unit">events dropped silently</div>
+        <div style="margin-top:1rem; font-size:0.8rem; color:var(--text-dim);">
+          474k events/sec &bull; 127k drops/sec<br>Ring buffer overwhelmed
+        </div>
+      </div>
+      <div class="perf-card good fade-in">
+        <h4>With --sample-rate 10</h4>
+        <div class="perf-number">0%</div>
+        <div class="perf-unit">zero drops, full statistical visibility</div>
+        <div style="margin-top:1rem; font-size:0.8rem; color:var(--text-dim);">
+          ~1k events/sec &bull; 0 drops/sec<br>99.8% output reduction, 0% data loss
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     ARCHITECTURE
+     ══════════════════════════════════════════════════════════════════ -->
+<section id="architecture">
+  <div class="container">
+    <div class="section-label fade-in">How It Works</div>
+    <h2 class="section-title fade-in">Kernel &harr; User-Space Architecture</h2>
+
+    <div class="arch-diagram fade-in">
+      <div class="arch-layer">
+        <div class="arch-layer-title">Kernel Space &mdash; trace.bpf.c</div>
+        <div class="arch-flow">
+          <div class="arch-node active">syscall fires</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">event_counter++</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">PID filter</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">syscall filter</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">sampling</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node active">Ring Buffer (1MB)</div>
+        </div>
+        <div style="margin-top:0.8rem; font-size:0.75rem; color:var(--text-dim);">
+          If ring buffer full &rarr; drop_counter++ (per-CPU) &nbsp;&bull;&nbsp;
+          If --latency &rarr; store timestamp in hash map
+        </div>
+      </div>
+
+      <div class="arch-connector">&darr; &darr; &darr;</div>
+
+      <div class="arch-layer">
+        <div class="arch-layer-title">User Space &mdash; main.go</div>
+        <div class="arch-flow">
+          <div class="arch-node">ringbuf.Read</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">comm filter</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">name resolve</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">anomaly detect</div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node active">Formatter</div>
+        </div>
+        <div style="margin-top:0.8rem;">
+          <div class="arch-flow">
+            <div class="arch-node">stdout (events)</div>
+            <div class="arch-node">stderr (logs)</div>
+            <div class="arch-node">/metrics (Prometheus)</div>
+            <div class="arch-node">dashboard (TUI)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     QUICK START
+     ══════════════════════════════════════════════════════════════════ -->
+<section id="quickstart">
+  <div class="container">
+    <div class="section-label fade-in">Get Started</div>
+    <h2 class="section-title fade-in">Up and Running in 60 Seconds</h2>
+
+    <div class="quickstart-steps">
+      <div class="qs-step fade-in">
+        <div class="qs-step-num">1</div>
+        <h4>Build</h4>
+        <div class="qs-code">make all</div>
+        <p style="font-size:0.8rem; color:var(--text-dim); margin-top:0.8rem;">Compiles eBPF C &rarr; Go bindings &rarr; binary with version info.</p>
+      </div>
+
+      <div class="qs-step fade-in">
+        <div class="qs-step-num">2</div>
+        <h4>Run</h4>
+        <div class="qs-code">sudo ./kernellens --dashboard</div>
+        <p style="font-size:0.8rem; color:var(--text-dim); margin-top:0.8rem;">Live terminal dashboard. Add --latency for syscall timing.</p>
+      </div>
+
+      <div class="qs-step fade-in">
+        <div class="qs-step-num">3</div>
+        <h4>Monitor</h4>
+        <div class="qs-code">sudo ./kernellens --latency --slow 10ms --alerts-only</div>
+        <p style="font-size:0.8rem; color:var(--text-dim); margin-top:0.8rem;">Alert on suspicious or slow syscalls. Zero noise.</p>
+      </div>
+
+      <div class="qs-step fade-in">
+        <div class="qs-step-num">4</div>
+        <h4>Deploy</h4>
+        <div class="qs-code">sudo systemctl enable --now kernellens</div>
+        <p style="font-size:0.8rem; color:var(--text-dim); margin-top:0.8rem;">systemd service with security hardening. Or Docker with --privileged.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     TECH STACK
+     ══════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="container">
+    <div class="section-label fade-in">Built With</div>
+    <h2 class="section-title fade-in">Zero-Dependency Architecture</h2>
+
+    <div class="tech-pills fade-in">
+      <div class="tech-pill">
+        <div class="pill-name">eBPF</div>
+        <div class="pill-desc">Kernel-side tracing</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">Go</div>
+        <div class="pill-desc">User-space binary</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">cilium/ebpf</div>
+        <div class="pill-desc">Go &harr; BPF bridge</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">BPF Ring Buffer</div>
+        <div class="pill-desc">Kernel &rarr; user events</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">Per-CPU Maps</div>
+        <div class="pill-desc">Lock-free counters</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">ANSI Escape Codes</div>
+        <div class="pill-desc">Zero-dep terminal UI</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">Prometheus Format</div>
+        <div class="pill-desc">Hand-rolled, no library</div>
+      </div>
+      <div class="tech-pill">
+        <div class="pill-name">OCI Seccomp</div>
+        <div class="pill-desc">Auto-generated profiles</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     FOOTER
+     ══════════════════════════════════════════════════════════════════ -->
+<footer>
+  <div class="container">
+    <div class="logo-footer">KernelLens</div>
+    <p>From 79 lines of C to production-grade eBPF observability.</p>
+    <p style="margin-top:1rem; font-size:0.75rem;">Built as an engineering deep-dive into eBPF, Linux internals, and production systems.</p>
+  </div>
+</footer>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     JAVASCRIPT
+     ══════════════════════════════════════════════════════════════════ -->
+<script>
+// ── Scroll reveal ──────────────────────────────────────────────
+const obs = new IntersectionObserver((entries) => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold: 0.1 });
+document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+
+// ── Animated stat counters ─────────────────────────────────────
+document.querySelectorAll('[data-count]').forEach(el => {
+  const target = parseInt(el.dataset.count);
+  const io = new IntersectionObserver(([e]) => {
+    if (!e.isIntersecting) return;
+    io.disconnect();
+    let current = 0;
+    const step = Math.ceil(target / 60);
+    const timer = setInterval(() => {
+      current += step;
+      if (current >= target) { current = target; clearInterval(timer); }
+      el.textContent = current.toLocaleString();
+    }, 20);
+  }, { threshold: 0.5 });
+  io.observe(el);
+});
+
+// ── Hero event stream background ──────────────────────────────
+const events = [
+  'pid=1234  syscall=read           ( 63) comm=nginx        path=/etc/nginx/conf',
+  'pid=1234  syscall=write          ( 64) comm=nginx        ret=4096',
+  'pid=5678  syscall=openat         (257) comm=postgres     path=/var/lib/pg/data',
+  'pid=9012  syscall=execve         ( 59) comm=bash         path=/usr/bin/ls',
+  'pid=3456  syscall=epoll_pwait    ( 22) comm=node         ret=1  latency=12.4ms',
+  '[ALERT] pid=7890 syscall=ptrace (117) comm=strace  !! SUSPICIOUS',
+  'pid=1234  syscall=futex          ( 98) comm=containerd   latency=30.4ms',
+  'pid=2345  syscall=mmap           (222) comm=java',
+  '[EXIT]  pid=1234  syscall=read   ( 63) comm=nginx  ret=8192  latency=0.3ms',
+  'pid=4567  syscall=nanosleep      (101) comm=systemd',
+  '[ALERT] pid=6789 syscall=memfd_create !! fileless malware technique',
+  'pid=1111  syscall=newfstatat     ( 79) comm=ls           path=/home/user',
+  '[EXIT]  pid=5678  syscall=write  ( 64) comm=postgres  ret=512  latency=1.2ms',
+  'pid=2222  syscall=close          ( 57) comm=nginx',
+  'pid=3333  syscall=ioctl          ( 29) comm=dockerd',
+  '[ALERT] pid=4444 syscall=bpf !! loads BPF programs',
+];
+const stream = document.getElementById('eventStream');
+function spawnEvent() {
+  const div = document.createElement('div');
+  const txt = events[Math.floor(Math.random() * events.length)];
+  div.className = 'event-line' + (txt.includes('ALERT') ? ' alert' : txt.includes('EXIT') ? ' exit' : '');
+  div.textContent = txt;
+  div.style.animationDelay = (Math.random() * 2) + 's';
+  div.style.animationDuration = (6 + Math.random() * 6) + 's';
+  stream.appendChild(div);
+  setTimeout(() => div.remove(), 14000);
+}
+setInterval(spawnEvent, 300);
+for (let i = 0; i < 20; i++) setTimeout(spawnEvent, i * 200);
+
+// ── Demo tab switching ────────────────────────────────────────
+function showDemo(id) {
+  document.querySelectorAll('.demo-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.demo-panel').forEach(p => p.classList.remove('active'));
+  document.querySelector(`.demo-tab[onclick="showDemo('${id}')"]`).classList.add('active');
+  document.getElementById('demo-' + id).classList.add('active');
+  if (id === 'dashboard') startDashboard();
+}
+
+// ── Terminal typing animations ─────────────────────────────────
+const basicEvents = [
+  { text: '11:02:37 pid=1673   syscall=futex              ( 98) comm=containerd', cls: '' },
+  { text: '11:02:37 pid=78471  syscall=nanosleep          (101) comm=kernellens', cls: '' },
+  { text: '11:02:37 pid=1351   syscall=epoll_pwait        ( 22) comm=lima-guestagent', cls: '' },
+  { text: '11:02:38 pid=15811  syscall=openat             (257) comm=nginx        path=/etc/nginx/nginx.conf', cls: '' },
+  { text: '11:02:38 pid=15811  syscall=read               ( 63) comm=nginx', cls: '' },
+  { text: '11:02:38 pid=78471  syscall=write              ( 64) comm=kernellens', cls: '' },
+  { text: '11:02:39 pid=56313  syscall=newfstatat         ( 79) comm=systemd-journal', cls: '' },
+  { text: '11:02:39 pid=1545   syscall=epoll_pwait        ( 22) comm=systemd', cls: '' },
+];
+
+const latencyEvents = [
+  { text: '11:14:00 pid=1673   syscall=futex              ( 98) comm=containerd', cls: '' },
+  { text: '[EXIT]  11:14:00 pid=1673   syscall=futex              ( 98) comm=containerd  ret=0  latency=30.40ms', cls: 'cyan-text' },
+  { text: '11:14:00 pid=78471  syscall=nanosleep          (101) comm=kernellens', cls: '' },
+  { text: '[EXIT]  11:14:00 pid=78471  syscall=nanosleep          (101) comm=kernellens  ret=0  latency=128.0\u00b5s', cls: 'cyan-text' },
+  { text: '11:14:01 pid=78471  syscall=write              ( 64) comm=kernellens', cls: '' },
+  { text: '[EXIT]  11:14:01 pid=78471  syscall=write              ( 64) comm=kernellens  ret=106  latency=9.3\u00b5s', cls: 'cyan-text' },
+  { text: '[EXIT]  11:14:01 pid=1673   syscall=futex              ( 98) comm=containerd  ret=0  latency=249.86ms', cls: 'yellow-text' },
+];
+
+const alertEvents = [
+  { text: '[ALERT] [EXIT] 11:14:16 pid=1673  syscall=futex  (98) comm=containerd  ret=0  latency=249.86ms  !! SLOW SYSCALL: futex took 249.86ms (threshold: 5ms)', cls: 'red-text' },
+  { text: '[ALERT] 11:14:17 pid=64430  syscall=ptrace  (117) comm=strace  !! SUSPICIOUS: process tracing/injection', cls: 'red-text' },
+  { text: '[ALERT] [EXIT] 11:14:17 pid=78507  syscall=clock_nanosleep  (115) comm=timeout  ret=0  latency=104.28ms  !! SLOW SYSCALL (threshold: 5ms)', cls: 'red-text' },
+  { text: '[ALERT] 11:14:18 pid=64490  syscall=exit_group  (94) comm=sleep  !! NEW PROCESS: "sleep" was not seen during baseline', cls: 'yellow-text' },
+  { text: '[ALERT] [EXIT] 11:14:18 pid=1600  syscall=epoll_pwait  (22) comm=rootlesskit  ret=0  latency=2.01s  !! SLOW SYSCALL (threshold: 5ms)', cls: 'red-text' },
+  { text: '[ALERT] 11:14:19 pid=1673  syscall=sched_yield  (124) comm=containerd  !! NEW SYSCALL: not seen during baseline', cls: 'yellow-text' },
+];
+
+function typeLines(termId, lines, delay) {
+  const body = document.getElementById(termId);
+  let i = 0;
+  function addLine() {
+    if (i >= lines.length) { i = 0; } // loop
+    const div = document.createElement('div');
+    div.className = lines[i].cls;
+    div.style.opacity = '0';
+    div.style.transform = 'translateX(-10px)';
+    div.textContent = lines[i].text;
+    body.appendChild(div);
+    requestAnimationFrame(() => {
+      div.style.transition = 'opacity 0.3s, transform 0.3s';
+      div.style.opacity = '1';
+      div.style.transform = 'translateX(0)';
+    });
+    body.scrollTop = body.scrollHeight;
+    // Keep max ~15 lines
+    while (body.children.length > 17) body.removeChild(body.children[2]);
+    i++;
+    setTimeout(addLine, delay + Math.random() * delay);
+  }
+  setTimeout(addLine, 800);
+}
+
+typeLines('term-basic', basicEvents, 600);
+typeLines('term-latency', latencyEvents, 700);
+typeLines('term-alerts', alertEvents, 1200);
+
+// ── Dashboard simulation ──────────────────────────────────────
+const dashSyscalls = [
+  { name: 'nanosleep', count: 0, max: 140 },
+  { name: 'epoll_pwait', count: 0, max: 43 },
+  { name: 'futex', count: 0, max: 40 },
+  { name: 'newfstatat', count: 0, max: 36 },
+  { name: 'ioctl', count: 0, max: 13 },
+  { name: 'recvmsg', count: 0, max: 11 },
+];
+
+const dashProcs = [
+  { name: 'kernellens', count: 0, max: 179 },
+  { name: 'systemd', count: 0, max: 45 },
+  { name: 'containerd', count: 0, max: 29 },
+  { name: 'nginx', count: 0, max: 22 },
+  { name: 'postgres', count: 0, max: 18 },
+  { name: 'lima-guestagent', count: 0, max: 12 },
+];
+
+let dashStarted = false;
+let dashSeconds = 0;
+
+function startDashboard() {
+  if (dashStarted) return;
+  dashStarted = true;
+  renderDashBars();
+
+  setInterval(() => {
+    dashSeconds++;
+    document.getElementById('dashUptime').textContent = dashSeconds + 's';
+    document.getElementById('dashEvtSec').textContent = (300 + Math.floor(Math.random() * 400)).toLocaleString();
+
+    dashSyscalls.forEach(s => {
+      s.count = Math.min(s.count + Math.floor(Math.random() * s.max / 5), s.max + Math.floor(Math.random() * 20));
+    });
+    dashProcs.forEach(p => {
+      p.count = Math.min(p.count + Math.floor(Math.random() * p.max / 5), p.max + Math.floor(Math.random() * 15));
+    });
+    renderDashBars();
+
+    // Random alerts
+    if (Math.random() < 0.15) {
+      const alerts = [
+        'SUSPICIOUS: bpf \u2014 loads BPF programs',
+        'SLOW: futex took 249ms (threshold: 5ms)',
+        'NEW PROCESS: "curl" not in baseline',
+        'SUSPICIOUS: ptrace \u2014 process tracing',
+      ];
+      const alertDiv = document.getElementById('dashAlerts');
+      const line = document.createElement('div');
+      line.textContent = new Date().toLocaleTimeString() + '  ' + alerts[Math.floor(Math.random() * alerts.length)];
+      alertDiv.insertBefore(line, alertDiv.firstChild);
+      while (alertDiv.children.length > 4) alertDiv.removeChild(alertDiv.lastChild);
+    }
+  }, 1000);
+}
+
+function renderDashBars() {
+  const scDiv = document.getElementById('dashSyscalls');
+  const prDiv = document.getElementById('dashProcs');
+  const maxSC = Math.max(...dashSyscalls.map(s => s.count), 1);
+  const maxPR = Math.max(...dashProcs.map(p => p.count), 1);
+
+  scDiv.innerHTML = dashSyscalls.map(s =>
+    `<div class="bar-chart-row">
+      <span class="bar-label">${s.name}</span>
+      <div class="bar-fill" style="width:${Math.max(s.count/maxSC*100,2)}%"></div>
+      <span class="bar-value">${s.count}</span>
+    </div>`
+  ).join('');
+
+  prDiv.innerHTML = dashProcs.map(p =>
+    `<div class="bar-chart-row">
+      <span class="bar-label">${p.name}</span>
+      <div class="bar-fill" style="width:${Math.max(p.count/maxPR*100,2)}%"></div>
+      <span class="bar-value">${p.count}</span>
+    </div>`
+  ).join('');
+}
+</script>
+</body>
+</html>

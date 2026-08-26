@@ -1,0 +1,64 @@
+# KernelLens — systemd service unit
+#
+# Install:
+#   sudo cp deploy/kernellens.service /etc/systemd/system/
+#   sudo mkdir -p /etc/kernellens
+#   sudo cp config.example.json /etc/kernellens/config.json
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now kernellens
+#
+# Logs:
+#   journalctl -u kernellens -f          # follow stderr (operational logs + PERF stats)
+#   journalctl -u kernellens -f -o cat   # raw output (stdout events)
+
+[Unit]
+Description=KernelLens eBPF Syscall Observer
+Documentation=https://github.com/yourusername/kernellens
+After=network.target
+
+# Don't start if BPF isn't available (e.g., in a container without privileges)
+ConditionPathExists=/sys/kernel/btf/vmlinux
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/kernellens --config /etc/kernellens/config.json
+Restart=on-failure
+RestartSec=5s
+
+# ── Security hardening ──────────────────────────────────────────────────
+# KernelLens needs CAP_BPF + CAP_PERFMON to load eBPF programs.
+# Running as root is the simplest approach; these capabilities can be
+# granted to a dedicated user for defense-in-depth.
+#
+# AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE
+# User=kernellens
+# Group=kernellens
+
+# Prevent the service from gaining MORE privileges than it started with
+NoNewPrivileges=yes
+
+# Read-only filesystem except for specific paths
+ProtectSystem=strict
+ProtectHome=yes
+
+# Allow writing seccomp profiles and metrics
+ReadWritePaths=/var/lib/kernellens
+
+# Restrict what the service can do
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+
+# Kill the whole process group on stop (ensures eBPF is detached)
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=10s
+
+# Logging: stderr goes to journald, stdout goes to journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kernellens
+
+[Install]
+WantedBy=multi-user.target

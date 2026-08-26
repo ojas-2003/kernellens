@@ -1,0 +1,45 @@
+# Build and publish GitHub Releases when a version tag is pushed.
+#
+# Workflow:
+#   1. git tag v1.0.0
+#   2. git push origin v1.0.0
+#   3. This action builds linux/amd64 + linux/arm64 binaries
+#   4. Publishes them as a GitHub Release with checksums
+#   5. Pushes Homebrew formula to ojas-2003/homebrew-kernellens
+#
+# Required secret:
+#   HOMEBREW_TAP_TOKEN — a GitHub PAT (classic) with public_repo scope.
+#   Go to: GitHub → Settings → Developer Settings → Personal Access Tokens → Tokens (classic)
+#   Create one, copy it, then add it as a secret in this repo's Settings → Secrets → Actions.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
